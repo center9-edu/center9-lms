@@ -4,7 +4,7 @@ import { apiFetch } from '../../lib/api';
 // Headers the API sets for a lesson file; everything else stays behind.
 const FORWARDED = ['content-type', 'content-length', 'content-disposition', 'x-content-type-options', 'cache-control'];
 
-/** A lesson file through the web origin, with the session: PDF shows in an iframe, DOCX downloads. The API checks the role. */
+/** A lesson file through the web origin, with the session: PDF shows in the page (PDF.js), DOCX downloads. The API checks the role. */
 export async function GET(request: Request, ctx: RouteContext<'/tep/[id]'>) {
   const { id } = await ctx.params;
   // Tied to the browser's request instead of a fixed timeout: a large file on a slow line may take minutes.

@@ -3,9 +3,10 @@ import { Icon } from '../ui/icons';
 import { CARD, SMALL_OUTLINE_BUTTON } from '../ui/styles';
 import { formatSize, PDF_TYPE } from './chuong-trinh/file-types';
 import { FullscreenButton } from './fullscreen-button';
+import { PdfViewer } from './pdf-viewer';
 
 /**
- * A lesson's files, each in its own numbered block: a PDF reads in the page (full screen too), a Word file
+ * A lesson's files, each in its own numbered block: a PDF reads in the page through PDF.js (full screen too), a Word file
  * downloads. Shared by the curriculum page and the learner's lesson page; the API decides who may open a file.
  */
 export function LessonFileBlocks({ files }: { files: { id: string; fileName: string; mimeType: string; sizeBytes: number }[] }) {
@@ -43,13 +44,7 @@ export function LessonFileBlocks({ files }: { files: { id: string; fileName: str
               </div>
             </div>
             {isPdf ? (
-              <iframe
-                id={viewerId}
-                src={href}
-                title={`Tài liệu: ${file.fileName}`}
-                loading="lazy"
-                className="mt-4 box-border h-[80vh] w-full rounded-xl border border-solid border-border bg-surface"
-              />
+              <PdfViewer id={viewerId} src={href} title={`Tài liệu: ${file.fileName}`} />
             ) : (
               <p className="mt-3 mb-0 text-sm text-muted">Tệp Word không xem trước được trên trang. Tải về để mở bằng Word hoặc Google Docs.</p>
             )}
