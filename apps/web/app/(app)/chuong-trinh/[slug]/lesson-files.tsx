@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ERROR_ALERT, FOCUS, SMALL_BUTTON } from '../../../ui/styles';
+import { PdfViewer } from '../../pdf-viewer';
 import type { LessonFile } from '../courses';
 import { DOCX_TYPE, formatSize, PDF_TYPE } from '../file-types';
 // Agreed 2026-11-17; the API enforces it, this only answers sooner.
@@ -54,21 +55,23 @@ export function LessonFileList({ files, deleteButton }: { files: LessonFile[]; d
               {deleteButton?.(file)}
             </div>
             {isPdf && (
-              <details>
-                <summary className={`cursor-pointer text-primary ${FOCUS}`}>Xem PDF</summary>
-                {/* Loaded only when opened: a lazy iframe inside closed <details> is not fetched. */}
-                <iframe
-                  src={href}
-                  title={file.fileName}
-                  loading="lazy"
-                  className="mt-2 box-border h-[70vh] w-full rounded-lg border border-solid border-border"
-                />
-              </details>
+              <PdfPreview id={file.id} href={href} title={file.fileName} />
             )}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** Loaded only when opened, so a long curriculum does not fetch every PDF at once. */
+function PdfPreview({ id, href, title }: { id: string; href: string; title: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className={`cursor-pointer text-primary ${FOCUS}`}>Xem PDF</summary>
+      {open && <PdfViewer id={`preview-${id}`} src={href} title={title} />}
+    </details>
   );
 }
 
