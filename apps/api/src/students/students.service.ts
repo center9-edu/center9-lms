@@ -55,13 +55,34 @@ function toDetail(user: StudentUser): StudentDetailDto {
 export class StudentsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(): Promise<StudentSummaryDto[]> {
+  async list(now = new Date()): Promise<StudentSummaryDto[]> {
     const users = await this.prisma.user.findMany({
       where: { roles: { some: { role: 'STUDENT' } } },
-      include: { roles: true, studentProfile: true },
+      include: {
+        roles: true,
+        studentProfile: {
+          include: {
+            enrollments: {
+              orderBy: { enrolledAt: 'desc' },
+              select: { status: true, class: { select: { id: true, code: true, name: true, status: true, course: { select: { title: true } } } } },
+            },
+          },
+        },
+      },
       orderBy: { fullName: 'asc' },
       take: MAX_LISTED_STUDENTS,
     });
+
+    // Counted from the rows rather than the class schedule, so listing writes nothing (reading a class settles it).
+    const classIds = [...new Set(users.flatMap((u) => u.studentProfile?.enrollments.map((e) => e.class.id) ?? []))];
+    const count = async (where: Prisma.ClassSessionWhereInput) =>
+      new Map(
+        (await this.prisma.classSession.groupBy({ by: ['classId'], where: { classId: { in: classIds }, status: { not: 'CANCELLED' }, ...where }, _count: { _all: true } })).map(
+          (row) => [row.classId, row._count._all],
+        ),
+      );
+    const [planned, held] = await Promise.all([count({}), count({ endsAt: { lte: now } })]);
+
     return users.map((user) => ({
       userId: user.id,
       username: user.username,
@@ -69,6 +90,15 @@ export class StudentsService {
       status: user.status,
       studentCode: user.studentProfile?.studentCode ?? null,
       schoolName: user.studentProfile?.schoolName ?? null,
+      classes: (user.studentProfile?.enrollments ?? []).map(({ status, class: c }) => ({
+        code: c.code,
+        name: c.name,
+        courseTitle: c.course.title,
+        classStatus: c.status,
+        enrollmentStatus: status,
+        sessionsHeld: held.get(c.id) ?? 0,
+        sessionsPlanned: planned.get(c.id) ?? 0,
+      })),
     }));
   }
 
