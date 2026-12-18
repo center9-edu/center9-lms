@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Ip, Param, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Ip, Param, Post } from '@nestjs/common';
 import { Public } from '../auth/auth.decorators.js';
 import { RUN_MODES } from './coding-practice.dto.js';
 import type { RunMode } from './coding-practice.dto.js';
@@ -33,16 +33,12 @@ export class CodingPracticeController {
     return this.practice.getProblem(slug);
   }
 
-  // x-client-ip is set by apps/web. The API must only be reachable from apps/web, or clients could forge it.
+  // The browser calls this directly, so the IP comes from Express (`trust proxy`: only a same-host reverse proxy's
+  // X-Forwarded-For), never from a header the client could set.
   @Post(':slug/runs')
   @HttpCode(200)
-  run(
-    @Param('slug') slug: string,
-    @Body() body: unknown,
-    @Headers('x-client-ip') forwardedIp: string | undefined,
-    @Ip() connectionIp: string,
-  ) {
+  run(@Param('slug') slug: string, @Body() body: unknown, @Ip() ip: string) {
     const { code, mode } = parseRunRequest(body);
-    return this.practice.run(slug, code, mode, forwardedIp || connectionIp);
+    return this.practice.run(slug, code, mode, ip);
   }
 }

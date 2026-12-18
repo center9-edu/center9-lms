@@ -1,9 +1,11 @@
-import { Body, Controller, Get, Headers, HttpCode, Ip, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Ip, Post, Res } from '@nestjs/common';
 import { parseBody } from '../parse-body.js';
 import { AllowPendingPasswordChange, CurrentSession, Public } from './auth.decorators.js';
 import { changePasswordSchema, loginSchema } from './auth.dto.js';
-import type { AuthContext, LoginResultDto, SessionUserDto } from './auth.dto.js';
+import type { AuthContext, SessionUserDto } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
+import { SESSION_COOKIE, sessionCookieOptions } from './session-cookie.js';
+import type { CookieResponse } from './session-cookie.js';
 
 @Controller('auth')
 export class AuthController {
@@ -12,14 +14,12 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(200)
-  // x-client-ip is set by apps/web. The API must only be reachable from apps/web, or clients could forge it.
-  login(
-    @Body() body: unknown,
-    @Headers('x-client-ip') forwardedIp: string | undefined,
-    @Ip() connectionIp: string,
-  ): Promise<LoginResultDto> {
+  // The token goes only into an httpOnly cookie; the body carries the user, never the token.
+  async login(@Body() body: unknown, @Ip() ip: string, @Res({ passthrough: true }) res: CookieResponse): Promise<SessionUserDto> {
     const { username, password } = parseBody(loginSchema, body);
-    return this.auth.login(username, password, forwardedIp || connectionIp);
+    const { token, user } = await this.auth.login(username, password, ip);
+    res.cookie(SESSION_COOKIE, token, sessionCookieOptions());
+    return user;
   }
 
   @AllowPendingPasswordChange()
@@ -31,8 +31,9 @@ export class AuthController {
   @AllowPendingPasswordChange()
   @Post('logout')
   @HttpCode(204)
-  logout(@CurrentSession() session: AuthContext): Promise<void> {
-    return this.auth.logout(session);
+  async logout(@CurrentSession() session: AuthContext, @Res({ passthrough: true }) res: CookieResponse): Promise<void> {
+    await this.auth.logout(session);
+    res.clearCookie(SESSION_COOKIE, { ...sessionCookieOptions(), maxAge: undefined });
   }
 
   @AllowPendingPasswordChange()

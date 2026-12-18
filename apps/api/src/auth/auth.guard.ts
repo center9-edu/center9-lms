@@ -5,11 +5,14 @@ import type { Role } from '@center9/database';
 import { ALLOW_PENDING_PASSWORD_CHANGE_KEY, IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators.js';
 import type { AuthenticatedRequest } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
+import { readCookie, SESSION_COOKIE } from './session-cookie.js';
 
 function bearerToken(header: string | string[] | undefined): string | undefined {
   const match = typeof header === 'string' ? /^Bearer ([\w-]+)$/.exec(header) : null;
   return match?.[1];
 }
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Registered globally: every endpoint requires a session unless it is marked @Public(). */
 @Injectable()
@@ -21,12 +24,19 @@ export class AuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+
+    // CSRF: a cross-site form cannot set custom headers, and the API sends no CORS headers,
+    // so requiring one on every write blocks cross-site requests that would carry the session cookie.
+    if (request.method && !SAFE_METHODS.has(request.method) && request.headers['x-requested-with'] !== 'fetch') {
+      throw new ForbiddenException();
+    }
+
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, targets)) {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const token = bearerToken(request.headers.authorization);
+    const token = readCookie(request.headers.cookie, SESSION_COOKIE) ?? bearerToken(request.headers.authorization);
     const session = token ? await this.auth.findSessionUser(token) : null;
     if (!session) {
       throw new UnauthorizedException();

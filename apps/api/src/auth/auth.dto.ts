@@ -48,6 +48,7 @@ export interface AuthContext {
 
 // ponytail: only the fields the guard touches; @types/express is not installed.
 export interface AuthenticatedRequest {
+  method?: string;
   headers: Record<string, string | string[] | undefined>;
   auth?: AuthContext;
 }
