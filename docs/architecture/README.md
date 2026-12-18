@@ -1,11 +1,13 @@
 # Center9Edu LMS architecture
 
-A modular monolith in one pnpm workspace: one NestJS API, one Next.js frontend, and one shared database package.
+A modular monolith in one pnpm workspace: one NestJS API, one React single-page frontend, and one shared database package.
 
 ```text
-Browser ──HTTP──▶ apps/web (Next.js) ──HTTP──▶ apps/api (NestJS) ──Prisma──▶ PostgreSQL
-                                                    │
-                                                    └── imports @center9/database
+Browser ── loads static apps/web (Vite build)
+   │
+   └──same-origin /api──▶ reverse proxy ──▶ apps/api (NestJS) ──Prisma──▶ PostgreSQL
+                                                │
+                                                └── imports @center9/database
 ```
 
 ## Boundaries
@@ -30,7 +32,7 @@ Browser ──HTTP──▶ apps/web (Next.js) ──HTTP──▶ apps/api (Nes
 | Prisma Client is not committed | It is generated from `schema.prisma` on install, which avoids large diffs and version mismatches. |
 | Health: `/health` and `/health/ready` | Liveness does not touch the database, so an orchestrator does not restart the API when the database is flaky. Readiness runs `SELECT 1`. Responses contain status only; error details go only to the logs. |
 | Vitest for the API | The NestJS 12 default; fast, with built-in ESM support. |
-| One ESLint config at the root | One `pnpm lint` command for the whole repository; Next.js rules apply only to `apps/web`. |
+| One ESLint config at the root | One `pnpm lint` command for the whole repository; `apps/web` gets the shared TypeScript rules plus the ban on database imports. |
 | PostgreSQL 18, bound to `127.0.0.1` | The latest stable release; the database port is not exposed to the LAN. |
 | Server-side sessions for login | A random token, with only its SHA-256 hash stored in `auth_sessions`, so sessions can be revoked immediately. See [Authentication and authorization](#authentication-and-authorization). |
 | Roles are an enum, permissions live in code | `SUPER_ADMIN`, `CENTER_ADMIN`, `SALES`, `TEACHER`, `STUDENT`, `PARENT`. There are no `roles`/`permissions` tables because permissions do not need to change at runtime yet. An assistant is a `TEACHER` with `class_teachers.role_in_class = ASSISTANT`. |
@@ -39,9 +41,13 @@ Browser ──HTTP──▶ apps/web (Next.js) ──HTTP──▶ apps/api (Nes
 | Judge0 runs student code | Self-hosted on a dedicated VM, reachable only from `apps/api`. Local development uses an unsandboxed fake, and the real instance has not been verified yet; see [`infra/judge0/README.md`](../../infra/judge0/README.md). |
 | Public `/luyen-tap` demo lives in the LMS | An exception to "marketing lives in `center9-website`": the landing page links here so the demo can grow into the LMS. It stays public (`@Public()`) so the landing page can link to it without an account, and it is limited by IP and by concurrent runs in memory, which is only correct for one API instance. |
 | Practice problems live in code | `apps/api/src/coding-practice/problems.ts`, with no tables or stored results, so the demo keeps no student data. Add the planned code grading tables when teachers need to author problems or results must be saved. |
-| Tailwind CSS v4 for `apps/web` | Replaced three CSS Modules that each copied the same brand colors. The colors are `@theme` tokens in `apps/web/app/globals.css` (`bg-primary`, `text-muted`, …). Repeated class strings live in `app/ui/styles.ts` and small components in `app/ui/`, only once two or more places use them; there is no component library. |
-| Signed-in pages share the `(app)` route group | `app/(app)/layout.tsx` checks the session and renders the shell with a role-filtered menu; URLs do not change. Each page still calls `requireUser(roles)`, because hiding a menu item is not access control. Login, password change and the public `/luyen-tap` stay outside the shell. |
-| Mock screens for classes and attendance | The demo needs class screens before their API exists. All fake data lives in `apps/web/app/lib/demo-data.ts` (types mirror the Prisma enums, no `apiFetch`), every screen using it shows `DemoBanner` or a "Demo" badge, and nothing is saved. When the classes API lands, delete the file and replace each compile error with an API call. |
+| `apps/web` is a React SPA, not Next.js (2026-12-18) | Every page is behind login, so SSR and SEO buy nothing, and the API already owns sessions and data. A static Vite build needs no Node server for the web. TanStack Router (typed routes, `beforeLoad` guards, filters in the URL) and TanStack Query (cache, loading/error, invalidation after writes) were chosen over hand-written fetching; TanStack Start (SSR) and Form/Table were not needed. Routes are code-based in `src/router.tsx`; switch to file routes when the list grows. |
+| Design system from `docs/mock_design` | Tailwind CSS v4 tokens in `apps/web/src/index.css` (colors, type scale, Plus Jakarta Sans self-hosted through `@fontsource-variable`, never Google Fonts) and small components in `src/ui/` on native elements; no component library. Three colors were darkened so white or tinted text passes WCAG AA: button hover `#1D4ED8`, danger `#DC2626`, and dark status text on the light tints. `/ui` shows the catalogue in development only. |
+| Signed-in pages share one layout route | The pathless `app` route's `beforeLoad` loads the session (`/auth/me`, cached by TanStack Query) and renders the shell with a role-filtered menu. Role-restricted routes also check roles in `beforeLoad`, because hiding a menu item is not access control; the API checks every call anyway. Login and password change stay outside the shell. |
+| No fake data in the web | The demo data and its screens were removed with the Next.js web. Screens show only what the API provides; mock elements without data (grading, revenue, certificates, video, CRM) are left out until their feature exists. |
+| Learner progress is sessions held over sessions planned | Agreed 2026-12-18: there is no lesson-completion tracking, so the dashboards count non-cancelled sessions that have ended over non-cancelled sessions. |
+| A teacher's own schedule: `GET /teaching/sessions?from&to` | `TEACHER` only (main or assistant), only classes they teach even if they are also an admin, at most 31 Vietnam days. Each session carries `opensAt`, `studentCount` (active) and `markedCount`, so the dashboard finds sessions waiting for attendance in one request. It plans each class in turn (which settles ended sessions, as every schedule read does). |
+| `GET /students` lists each student's classes | Agreed 2026-12-18 for the admins' and sales' student list: code, course, class and enrollment status, and sessions held/planned counted from the rows (listing writes nothing). The web derives the status: studying (any `ACTIVE`), completed (only `COMPLETED`), left (only `DROPPED`/`REMOVED`), unassigned (none); a mix of completed and left reads as completed. |
 | Profiles: students, teachers, guardians | `students/`, `teachers/` and `guardians/` modules. Admins and sales manage student profiles and guardians; only admins manage teacher profiles (agreed 2026-11-17). A profile belongs to an existing account with the matching role; accounts are still created by admins only. `PUT` replaces a whole profile and the first save creates it. |
 | Profile codes `HS0001`, `GV0001` are generated | `apps/api/src/profile-code.ts`: the highest existing number plus one, compared as numbers, with a retry when two first saves pick the same code (P2002). No Postgres sequence, so no migration; switch to one if profiles get bulk-created. |
 | Guardians do not need an account | A guardian can be contact-only (name plus a phone or email). Linking a `PARENT` account goes by username, because sales cannot list accounts. Relationships are a fixed list (`FATHER`, `MOTHER`, `GRANDFATHER`, `GRANDMOTHER`, `OTHER`), stored as text. |
@@ -55,18 +61,20 @@ Browser ──HTTP──▶ apps/web (Next.js) ──HTTP──▶ apps/api (Nes
 | A day off moves the schedule back | `POST /class-sessions/:id/day-off` (admins, and the class's own teachers: `teachesOrRuns`) cancels a session that has not ended and adds one on the next class day of the weekly pattern after the latest session, so the course keeps all its sessions; a class without a pattern gets one a week after its last session. Marks already taken in that session (attendance opens 15 minutes early) are removed, as they are when a session is moved. It replaced the plain cancel. |
 | Attendance | `class-sessions/:id/attendance` (decided 2026-11-26). Staff read it (teachers only for their classes); only the class's own teachers (main or assistant) mark it, from 15 minutes before the start, and can correct it later until the class is completed or cancelled. Admins only read. The sheet lists active students who had enrolled by the session's end, and anyone already marked in it. A save upserts the listed marks under the class row lock and can record a substitute (`taught_by`, any active teacher). `attendance.marked_by` keeps who marked last; the audit holds no personal data. |
 | Learners see their classes through separate endpoints | `GET /learner/classes[/:code]`, only for `STUDENT` and `PARENT`, with their own DTO: the staff DTO carries capacity and classmates, so it is never shaped per role. A student sees a class they are `ACTIVE` or `COMPLETED` in; a parent, their children's (through `guardians.user_id`); never a `DRAFT` or `CANCELLED` class. The response names only the learner or the parent's own children. A lesson opens from 00:00 Vietnam time on the day of the session teaching its first part (UTC+7 arithmetic, not locale formatting); locked lessons show their title and the day they open (kept 2026-11-26). Learners also see their own (or their children's) attendance per session and their attendance rate (present or late, over the sessions marked), never a classmate's and never the teacher's notes. Learners open only PDFs of open lessons (`GET /lesson-files/:id` asks `LearnerClassesService.canOpenLesson`); Word files are teachers' material. Anything outside their scope is the same 404 as an unknown id. A user with a staff role is treated as staff. Reviewed for security on 2026-11-26. |
-| Lesson files reach the browser through `apps/web` | `/tep/tai-len/[lessonId]` and `/tep/[id]` are Route Handlers that add the session. Uploads skip Server Actions, whose 1 MB body limit is global; the handler checks `Origin`, the session and `Content-Length` itself. Downloads send our own `Content-Type` with `nosniff`; PDF is `inline`, DOCX an `attachment`. No `CSP: sandbox`, because browsers' PDF viewers do not run in one ("Mở tab mới" still uses them). |
+| Lesson files are read straight from the API | The browser opens `/api/lesson-files/:id` same-origin with the session cookie. Downloads send our own `Content-Type` with `nosniff`; PDF is `inline`, DOCX an `attachment`. No `CSP: sandbox`, because browsers' PDF viewers do not run in one ("Mở tab mới" still uses them). The upload screen is not rebuilt yet. |
 | PDFs show in the page through PDF.js | `react-pdf` over `pdfjs-dist`, both pinned to exact versions that must move together (the worker must match react-pdf's `pdfjs-dist`); the worker is bundled and served from our origin, never a CDN. Chosen over the iframe because Android Chrome shows nothing in one and iOS Safari shows only the first page (2026-12-04). The viewer fetches a file only when it nears the screen and draws only pages near the visible area, at most 2x pixel ratio: each drawn page is a canvas of several MB, and a lesson may have 10 files of 20 MB. |
 
 ## Authentication and authorization
 
 ```text
-Browser ──cookie c9_session (httpOnly)──▶ apps/web ──Authorization: Bearer <token>──▶ apps/api AuthGuard ──▶ auth_sessions
+Browser ──same-origin /api, cookie c9_session (httpOnly)──▶ reverse proxy ──▶ apps/api AuthGuard ──▶ auth_sessions
 ```
 
 | Decision | Reason |
 | --- | --- |
-| The browser only talks to `apps/web` | `apps/web` keeps the session token in an httpOnly, `SameSite=Lax` cookie (`Secure` in production) and forwards it as a Bearer token. Client components never see it; Server Actions reject foreign origins. |
+| The API owns the session cookie (2026-12-18) | `POST /auth/login` sets `c9_session` (httpOnly, `SameSite=Lax`, `Secure` in production, 30 days) and returns only the user, never the token; `/auth/logout` clears it. JavaScript never sees the token. The guard reads the cookie first and still accepts `Authorization: Bearer` for tools and tests. |
+| CSRF: a custom header on every write | Every non-GET/HEAD/OPTIONS request, public ones included (login), must carry `X-Requested-With: fetch`, or it gets 403 before the session is looked up. A cross-site form cannot set it, and the API sends no CORS headers, so a cross-site script cannot either. This holds only while web and API share one origin. |
+| Same origin, no CORS | `apps/web` calls `/api/...`; Vite proxies it in development and a reverse proxy on the same domain must do so in production. The API is not meant to be exposed on another origin. |
 | Default deny | A global `AuthGuard` (`APP_GUARD`) requires a session on every endpoint unless it is marked `@Public()`. `@Roles(...)` restricts by role. `auth.module.spec.ts` fails if the guard is unwired. |
 | Session lifetime | Ends after 7 idle days, extended at most once a day while used, and never more than 30 days after login. Roles and account status are read on every request, so changes apply at once. |
 | Passwords hashed with `node:crypto` scrypt | No new dependency. N=2^15, r=8, p=3 (an OWASP option, ~32 MiB, ~180 ms). Parameters are stored in each hash, so they can be raised later. |
@@ -84,10 +92,11 @@ Rules for account administration (`/users`, `apps/api/src/users/`):
 ## Coding practice flow
 
 ```text
-center9-website ──link──▶ apps/web /luyen-tap ──server action──▶ apps/api ──HTTP──▶ Judge0
+center9-website ──link──▶ apps/web /luyen-tap ──same-origin /api──▶ apps/api ──HTTP──▶ Judge0
 ```
 
-- **Rate limiting:** `apps/web` forwards the client IP as `X-Client-Ip`. The API must therefore be reachable only from `apps/web`, and the proxy in front of `apps/web` must overwrite `X-Forwarded-For`, or clients could forge their IP.
+- **Rate limiting** (coding practice and login): the API uses `req.ip` with `trust proxy` set to `loopback`, so it trusts `X-Forwarded-For` only from a reverse proxy on the same host. That proxy must overwrite (not append to) `X-Forwarded-For`, or clients could forge their IP. The old `X-Client-Ip` header from the Next.js server is no longer read anywhere: a browser could set it to dodge the limit.
+- **Public pages:** `/luyen-tap` routes sit outside the signed-in layout and never call `/auth/me`; CodeMirror loads only on a problem page. Progress stays in the browser's `localStorage`.
 - **Privacy:** submitted code can contain personal information. The API does not log or store it, and deletes each submission from Judge0 after grading.
 - **Hidden tests:** responses contain only their verdict, never their input or output.
 
