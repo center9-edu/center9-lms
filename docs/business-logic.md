@@ -317,7 +317,7 @@ Mỗi dấu điểm danh phải thuộc học sinh có trên phiếu; một họ
 
 | Hạng mục | Tình trạng |
 | --- | --- |
-| Trang Tổng quan (dashboard) | Dùng **dữ liệu giả** (`demo-data.ts`), có nhãn Demo, không lưu gì |
+| Trang Tổng quan (dashboard) | Đã dùng **dữ liệu thật** (2026-12-18): học sinh/phụ huynh và giáo viên/trợ giảng. Tiến độ = số buổi đã học / tổng số buổi (không tính buổi huỷ). Admin và sales chưa có tổng quan riêng |
 | Admin sửa học sinh từ Nghỉ học → Đang học (kèm lý do) | Chưa làm; hiện Nghỉ học và Hoàn thành là trạng thái cuối |
 | Bài tập, chấm điểm | Chưa có (đã dự kiến bảng) |
 | Học phí, hoá đơn | Chưa có, cần chốt quy tắc học phí |

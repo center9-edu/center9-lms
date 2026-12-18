@@ -32,7 +32,9 @@ const sales: AuthContext = {
 const EMPTY_INPUT = { dateOfBirth: null, schoolName: null, notes: null };
 const unique = () => new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'test' });
 
-function setup({ profiles = [] as StoredProfile[], codeCollisions = 0 } = {}) {
+type StoredEnrollment = { status: string; class: { id: string; code: string; name: string; status: string; course: { title: string } } };
+
+function setup({ profiles = [] as StoredProfile[], codeCollisions = 0, enrollments = {} as Record<string, StoredEnrollment[]>, sessionCounts = [] as { classId: string; total: number; held: number }[] } = {}) {
   const users = new Map<string, StoredUser>(
     [
       { id: 'hs-minh', username: 'hs.minh', fullName: 'Nguyễn Văn Minh', status: 'ACTIVE' as const, roles: ['STUDENT' as const] },
@@ -44,7 +46,7 @@ function setup({ profiles = [] as StoredProfile[], codeCollisions = 0 } = {}) {
   const audit: { action: string; entityId: string; metadata: unknown }[] = [];
   let collisionsLeft = codeCollisions;
 
-  const withProfile = (u: StoredUser) => ({ ...u, passwordHash: 'scrypt$secret', roles: u.roles.map((role) => ({ role })), studentProfile: store.has(u.id) ? { guardians: [], ...store.get(u.id)! } : null });
+  const withProfile = (u: StoredUser) => ({ ...u, passwordHash: 'scrypt$secret', roles: u.roles.map((role) => ({ role })), studentProfile: store.has(u.id) ? { guardians: [], enrollments: enrollments[u.id] ?? [], ...store.get(u.id)! } : null });
   const prisma = {
     user: {
       findMany: vi.fn(async () => [...users.values()].filter((u) => u.roles.includes('STUDENT')).map(withProfile)),
@@ -64,6 +66,12 @@ function setup({ profiles = [] as StoredProfile[], codeCollisions = 0 } = {}) {
       }),
       update: vi.fn(async ({ where, data }: { where: { userId: string }; data: Partial<StoredProfile> }) => Object.assign(store.get(where.userId)!, data)),
     },
+    classSession: {
+      // Called twice: every non-cancelled session, then the ones that have ended (endsAt filter present).
+      groupBy: vi.fn(async ({ where }: { where: { endsAt?: unknown } }) =>
+        sessionCounts.map(({ classId, total, held }) => ({ classId, _count: { _all: where.endsAt ? held : total } })),
+      ),
+    },
     // MAX over the numeric part of HSnnnn codes, as the real query computes it.
     $queryRaw: vi.fn(async () => {
       const numbers = [...store.values()].map((p) => /^HS(\d+)$/.exec(p.studentCode)?.[1]).filter((n) => n !== undefined).map(Number);
@@ -82,9 +90,33 @@ describe('StudentsService.list', () => {
       profiles: [{ userId: 'hs-minh', studentCode: 'HS0001', dateOfBirth: new Date('2014-03-02'), schoolName: 'THCS Cầu Giấy', notes: 'ghi chú nội bộ' }],
     });
     await expect(service.list()).resolves.toEqual([
-      { userId: 'hs-minh', username: 'hs.minh', fullName: 'Nguyễn Văn Minh', status: 'ACTIVE', studentCode: 'HS0001', schoolName: 'THCS Cầu Giấy' },
-      { userId: 'hs-an', username: 'hs.an', fullName: 'Trần Bình An', status: 'ACTIVE', studentCode: null, schoolName: null },
+      { userId: 'hs-minh', username: 'hs.minh', fullName: 'Nguyễn Văn Minh', status: 'ACTIVE', studentCode: 'HS0001', schoolName: 'THCS Cầu Giấy', classes: [] },
+      { userId: 'hs-an', username: 'hs.an', fullName: 'Trần Bình An', status: 'ACTIVE', studentCode: null, schoolName: null, classes: [] },
     ]);
+  });
+
+  it("adds each student's classes with enrollment status and sessions held over planned", async () => {
+    const klass = (id: string, status: string) => ({ id, code: id.toUpperCase(), name: `Lớp ${id}`, status, course: { title: `Khoá ${id}` } });
+    const { service, prisma } = setup({
+      profiles: [{ userId: 'hs-minh', studentCode: 'HS0001', dateOfBirth: null, schoolName: null, notes: null }],
+      enrollments: { 'hs-minh': [{ status: 'ACTIVE', class: klass('lh2', 'IN_PROGRESS') }, { status: 'COMPLETED', class: klass('lh1', 'COMPLETED') }] },
+      sessionCounts: [
+        { classId: 'lh2', total: 12, held: 5 },
+        { classId: 'lh1', total: 10, held: 10 },
+      ],
+    });
+    const now = new Date('2026-12-18T00:00:00Z');
+    const [minh] = await service.list(now);
+    expect(minh?.classes).toEqual([
+      { code: 'LH2', name: 'Lớp lh2', courseTitle: 'Khoá lh2', classStatus: 'IN_PROGRESS', enrollmentStatus: 'ACTIVE', sessionsHeld: 5, sessionsPlanned: 12 },
+      { code: 'LH1', name: 'Lớp lh1', courseTitle: 'Khoá lh1', classStatus: 'COMPLETED', enrollmentStatus: 'COMPLETED', sessionsHeld: 10, sessionsPlanned: 10 },
+    ]);
+    expect(prisma.classSession.groupBy).toHaveBeenCalledWith({ by: ['classId'], where: { classId: { in: ['lh2', 'lh1'] }, status: { not: 'CANCELLED' } }, _count: { _all: true } });
+    expect(prisma.classSession.groupBy).toHaveBeenCalledWith({
+      by: ['classId'],
+      where: { classId: { in: ['lh2', 'lh1'] }, status: { not: 'CANCELLED' }, endsAt: { lte: now } },
+      _count: { _all: true },
+    });
   });
 });
 

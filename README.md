@@ -5,7 +5,7 @@ The landing page lives in the separate `center9-website` repository.
 
 | Component           | Package             | Technology                                        |
 | ------------------- | ------------------- | ------------------------------------------------- |
-| `apps/web`          | `@center9/web`      | Next.js 16 (App Router), React 19, Tailwind CSS 4 |
+| `apps/web`          | `@center9/web`      | React 19 SPA: Vite, TanStack Router + Query, Tailwind CSS 4 |
 | `apps/api`          | `@center9/api`      | NestJS 12 (REST, ESM)                             |
 | `packages/database` | `@center9/database` | Prisma 7 + PostgreSQL (driver adapter)            |
 | `infra/docker`      | –                   | PostgreSQL 18 for local development               |
@@ -62,43 +62,33 @@ pnpm build
 pnpm --filter @center9/api create-super-admin <username> "<full name>"
 ```
 
-It prints a temporary password once. Log in at <http://localhost:3000/dang-nhap>, set a new password, then create
-other accounts at <http://localhost:3000/quan-tri/tai-khoan>. The script refuses to run if a `SUPER_ADMIN` already exists.
+It prints a temporary password once. Log in at <http://localhost:3000/dang-nhap> and set a new password. The account
+administration page is not rebuilt in the new web yet; create other accounts through `POST /users`. The script refuses to run if a `SUPER_ADMIN` already exists.
 
 For local testing, `pnpm db:seed` instead creates fake accounts for every role (`admin`, `ql.mai`, `nv.ha`, `gv.lan`,
 `gv.nam`, `hs.minh`, `hs.an`, `ph.hung`), all with the password `qwer1234`, plus fake profiles (`HS0001`–`HS0002`,
 `GV0001`–`GV0002`) and two guardians. It only runs against a local `DATABASE_URL`
 with no accounts yet, so reset first: `pnpm --filter @center9/database exec prisma migrate reset --force && pnpm db:seed`.
 
-### Profiles (`/hoc-sinh`, `/giao-vien`)
+### What the web shows (React SPA, rebuilt 2026-12)
 
-Log in as `nv.ha` (sales) or `admin` to edit student profiles and guardians at <http://localhost:3000/hoc-sinh>.
-Teacher profiles at <http://localhost:3000/giao-vien> are for admins only. Names in the account list link to the profile.
+The Next.js web was replaced by a Vite + React SPA built from `docs/mock_design`. Every screen shows real API data;
+there is no fake data. Log in with a seeded account at <http://localhost:3000/dang-nhap>.
 
-### Curriculum (`/chuong-trinh`)
+- `hs.minh`, `hs.an` (students) and `ph.hung` (parent of `hs.minh`), `/`: classes with sessions held and attendance,
+  this week's sessions, and "Học tiếp" to the newest open lesson. A parent sees each child separately.
+- Lesson page `/lop-hoc/<code>/bai/<lessonId>`: the lesson's PDFs read in the page, previous/next open lesson, and the
+  class outline with the day each locked lesson opens. Lesson files must already be uploaded, through the API for now.
+- `gv.lan` (main teacher) and `gv.nam` (assistant), `/`: classes, students, today's sessions, the sessions still
+  waiting for attendance, and this week's schedule. Each session opens `/buoi-hoc/<id>` to mark attendance
+  (from 15 minutes before it starts) and record a substitute.
+- `admin`, `ql.mai` and `nv.ha` (sales), `/hoc-vien`: every student with their courses, status and sessions held;
+  search, filter and pages. Admins and sales see a placeholder on `/`.
+- `/luyen-tap` (public, no login): Python practice; `center9-website` links here. See below for Judge0.
+- `/ui` (development only): the design-system catalogue.
 
-Log in as `gv.lan` or `admin` to create courses, build their chapters and lessons and attach PDF/DOCX files; every class of a course follows its one curriculum, and changes apply at once.
-Each lesson has its own page (`/chuong-trinh/<slug>/bai/<id>`) where PDFs read in the page and Word files download.
-`nv.ha` (sales) can only read. The seed adds `lap-trinh-python-co-ban`: 3 chapters, 6 lessons, 10 parts (one session each), without files.
-Uploads need `UPLOAD_DIR` in `.env` (see below); restart `pnpm dev` after adding it.
-
-### Classes (`/lop-hoc`)
-
-The seed adds class `LH0001` on that course: in progress, Monday/Wednesday/Friday evenings from the Monday of the week before the seed ran,
-with `gv.lan` (main teacher), `gv.nam` (assistant), `hs.minh` and `hs.an`. So some lessons are open and some are still locked.
-
-- `admin`: create classes, change their status, assign teachers, make the schedule, move, cancel or add sessions.
-- `nv.ha` (sales): enroll students and change their status.
-- `gv.lan` (main teacher) and `gv.nam` (assistant): mark attendance from 15 minutes before a session (open a session from the class page),
-  correct it later, record a substitute, and give a session off (the schedule moves back).
-  Sessions that have ended show as taught by themselves.
-- `hs.minh`, `hs.an` (students) and `ph.hung` (parent of `hs.minh`): see the sessions and their attendance, and read the PDFs of lessons that have opened.
-  The seed marks attendance for the sessions already over; `gv.nam` taught the second one as a substitute.
-  Upload a PDF to a lesson on `/chuong-trinh` first; a Word file stays for teachers.
-
-### Demo dashboard
-
-The dashboard widgets marked **Demo** still use fake data from `apps/web/app/lib/demo-data.ts` and say so on screen; they move to real data with the dashboard phase.
+Not rebuilt yet, so only the API offers them for now: account administration, student/teacher/guardian profiles,
+curriculum authoring and lesson-file uploads, and class management and scheduling. Grading (mock 3b) and the CRM (mocks 1a/1b) wait for their own specs.
 
 ### Coding practice (`/luyen-tap`)
 
@@ -113,7 +103,7 @@ The practice pages do not query the database. Read [`infra/judge0/README.md`](in
 | `pnpm build`             | Build every package in dependency order                               |
 | `pnpm lint`              | ESLint for the whole repository (one config at the root)              |
 | `pnpm typecheck`         | `tsc --noEmit` for each package                                       |
-| `pnpm test`              | Vitest for the API, `node:test` for the web demo data                 |
+| `pnpm test`              | Vitest for the API, `node:test` for the web helpers in `src/lib`      |
 | `pnpm db:up` / `db:down` | Start / stop local PostgreSQL                                         |
 | `pnpm db:generate`       | Regenerate Prisma Client and build `@center9/database` after a schema change |
 | `pnpm db:migrate:dev`    | Create a new migration from `schema.prisma` changes (local only)      |
@@ -139,16 +129,15 @@ CI checks that migrations apply to a fresh database and that `schema.prisma` has
 | ------------------- | ------------------------ | --------------------------------------------------------------- |
 | `DATABASE_URL`      | Prisma CLI, API          | Required by the API                                             |
 | `PORT`              | API                      | Defaults to `3001`                                              |
-| `API_URL`           | Web (server-side)        | Defaults to `http://localhost:3001`; **must be set** on deploy  |
 | `JUDGE0_URL`        | API                      | Without it, code runs return `503`. See `infra/judge0/README.md` |
 | `JUDGE0_AUTHN_TOKEN`, `JUDGE0_AUTHZ_TOKEN` | API | Required for a real Judge0 instance; the local fake ignores them |
-| `TRIAL_SIGNUP_URL`  | Web (server-side)        | Target of the signup button on `/luyen-tap`; hidden when unset  |
 | `UPLOAD_DIR`        | API                      | Folder for lesson files; relative paths start from `apps/api`. Uploads fail with `500` when unset. Back it up with the database |
 
 Local PostgreSQL settings are fixed in `infra/docker/compose.yaml` (port `5433`), not read from `.env`. The default `DATABASE_URL` in `.env.example` matches them.
 
 Local development reads `.env` from the repository root (the API through `node --env-file-if-exists`, Prisma through `prisma.config.ts`).
 On a server, set real environment variables and do not create a `.env` file.
+The web reads one optional build-time variable, `VITE_TRIAL_SIGNUP_URL` (the "Đăng ký học thử" link on `/luyen-tap`, hidden when unset; public, never a secret): `pnpm --filter @center9/web build` produces static files in `apps/web/dist/`, served on the same domain as the API, with `/api/*` proxied to it (path prefix stripped) and other paths falling back to `index.html`.
 
 ## CI
 

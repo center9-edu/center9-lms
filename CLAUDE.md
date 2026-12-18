@@ -15,11 +15,11 @@ The team is 2–4 developers. Prefer a simple modular monolith that is easy to u
 - **Runtime:** Node.js 24 LTS (see `.nvmrc`, `engines`)
 - **Package Manager:** pnpm 11 workspace, pinned via `packageManager` (use Corepack)
 - **Language:** TypeScript 6.0 (strict mode), ESM everywhere (`"type": "module"`)
-- **Frontend:** Next.js (App Router), React — `apps/web`
-- **Styling:** Tailwind CSS v4 (`apps/web/app/globals.css`, brand colors as `@theme` tokens)
+- **Frontend:** React SPA built with Vite, TanStack Router and TanStack Query — `apps/web`
+- **Styling:** Tailwind CSS v4 (`apps/web/src/index.css`, design-system tokens from `docs/mock_design` as `@theme`)
 - **Backend:** NestJS REST API — `apps/api`
 - **Database:** PostgreSQL + Prisma ORM (driver adapter `@prisma/adapter-pg`) — `packages/database`
-- **Testing:** Vitest (API); `node:test` for `apps/web/app/lib/demo-data.ts` (no extra dependency)
+- **Testing:** Vitest (API); `node:test` for the pure helpers in `apps/web/src/lib/*.ts` (no extra dependency)
 - **Linting:** ESLint flat config at the repository root
 - **Local infrastructure:** Docker Compose for PostgreSQL — `infra/docker`
 - **CI:** GitHub Actions — `.github/workflows/ci.yml`
@@ -32,7 +32,7 @@ Do not introduce new frameworks, state management libraries, queues, caches, or 
 
 ```text
 apps/
-├── web/                  # @center9/web — Next.js LMS frontend
+├── web/                  # @center9/web — React SPA (Vite) LMS frontend
 └── api/                  # @center9/api — NestJS REST API
 packages/
 └── database/             # @center9/database — Prisma schema, migrations, Prisma Client
@@ -44,7 +44,7 @@ docs/
 └── workflows/            # CI
 ```
 
-Request flow: browser → `apps/web` → HTTP → `apps/api` → Prisma → PostgreSQL.
+Request flow: browser (static `apps/web` bundle) → same-origin `/api` → `apps/api` → Prisma → PostgreSQL. In development Vite proxies `/api` to the API; in production a reverse proxy on the same domain does.
 
 See [`docs/architecture/README.md`](docs/architecture/README.md) for the rationale behind the main technical decisions. Update it when a decision changes.
 
@@ -59,11 +59,11 @@ Create folders, packages, and modules only when the first real file needs them. 
 - `PrismaService` (`src/prisma.service.ts`) is the only way the API talks to the database. Extract it into a `@Global()` `PrismaModule` when the first feature module needs it.
 
 **`apps/web`**
-- Next.js routes, layouts, and UI.
-- Fetches data from the API over HTTP. Never accesses the database.
-- Keep `page.tsx` and `layout.tsx` focused on composition.
-- Signed-in pages live in the `(app)` route group, which provides the shared shell.
-- `app/lib/demo-data.ts` is fake data for screens whose API does not exist yet. Never build real features on it, and label every screen that uses it.
+- Routes in `src/router.tsx` (code-based TanStack Router), pages in `src/pages/`, design-system components in `src/ui/`, helpers and API calls in `src/lib/`.
+- Fetches data from the API over HTTP with TanStack Query. Never accesses the database.
+- Signed-in pages are children of the pathless `app` route, which checks the session and renders the shared shell (`pages/app-shell.tsx`).
+- Pure logic lives in `src/lib/*.ts` with a `*.test.ts` next to it; those files import each other with the `.ts` extension so `node --test` can run them.
+- No fake data: a screen shows only what the API provides; ask before inventing a placeholder.
 
 **`packages/database`**
 - `prisma/schema.prisma`, `prisma/migrations/`, `prisma.config.ts`, and `src/index.ts`.
@@ -103,16 +103,15 @@ Create folders, packages, and modules only when the first real file needs them. 
 - **Never return Prisma models directly from an endpoint.** Define a response type/DTO and map explicitly, so new columns (for example `passwordHash`) cannot leak to clients.
 - Error responses must not include stack traces, SQL, connection strings, or internal hostnames. Log details server-side instead.
 
-### React and Next.js
+### React
 
-- Use React Server Components by default.
-- Add `"use client"` only when client-side functionality is required, and keep client boundaries small.
+- Server state goes through TanStack Query (`queryOptions` in `src/lib/`); do not copy it into component state.
 - Avoid unnecessary `useEffect`, `useMemo`, and `useCallback`.
 - Do not introduce global state management for local component state.
-- Use `next/link` for internal navigation and `next/image` for appropriate image assets.
+- Use TanStack Router's `Link` for internal navigation; keep list filters in the URL (`validateSearch`).
 - Prefer semantic HTML and accessible components.
-- Server-only values (for example `API_URL`) must not be exposed to client components.
-- Next.js in this repo is newer than most training data. Check `apps/web/node_modules/next/dist/docs/` before using an unfamiliar API (see `apps/web/AGENTS.md`).
+- Everything in `apps/web` is shipped to the browser: never put secrets or server-only values in it (Vite exposes only `VITE_*` variables, and none are needed today).
+- Use the design-system components in `src/ui/` and the tokens in `src/index.css`; keep text on colored backgrounds at WCAG AA (4.5:1).
 
 ### Database and Prisma
 
@@ -170,7 +169,7 @@ Run a script in one package with `pnpm --filter @center9/<name> <script>`.
 
 - Always use `pnpm`. Add a dependency to the package that uses it (`pnpm --filter @center9/<name> add <dep>`), not to the root, unless it is root tooling.
 - Check existing dependencies before installing new ones.
-- Prefer built-in Node.js, NestJS, Next.js, and React capabilities.
+- Prefer built-in Node.js, NestJS, React, and browser capabilities.
 - Do not introduce a library for trivial functionality.
 - Do not upgrade major dependency versions unless requested.
 - Keep `prisma`, `@prisma/client`, and `@prisma/adapter-pg` on the same exact version.
@@ -284,7 +283,7 @@ The LMS stores personal data of children and teenagers. Treat it with care.
 - Health endpoints return status only — no versions, hostnames, or error details.
 - Keep the local database bound to `127.0.0.1`.
 - Every API endpoint requires a session unless it is marked `@Public()`; restrict by role with `@Roles(...)`. Do not add another authentication mechanism, and do not mark an endpoint `@Public()` without approval. See the authentication section of [`docs/architecture/README.md`](docs/architecture/README.md).
-- In `apps/web`, protect pages with `requireUser()` from `app/lib/session.ts` and call the API through `apiFetch()`, which forwards the session. The session token stays in an httpOnly cookie and never reaches client components.
+- In `apps/web`, guard routes in `beforeLoad` with `requireUser()` from `src/lib/session.ts` (hiding a page is not access control; the API checks again) and call the API only through `api()` from `src/lib/api.ts`, which sends the session cookie and the `X-Requested-With: fetch` header the API's CSRF check requires on writes. The session token lives only in the API's httpOnly `c9_session` cookie and never reaches JavaScript.
 - Do not bypass security checks to make a feature work.
 
 ## 12. AI Assistant Rules

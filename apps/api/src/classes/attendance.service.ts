@@ -21,7 +21,7 @@ const SESSION_SELECT = {
 
 type SessionRow = Prisma.ClassSessionGetPayload<{ select: typeof SESSION_SELECT }>;
 
-const opensAt = (session: { startsAt: Date }) => new Date(session.startsAt.getTime() - OPENS_BEFORE_MS);
+export const opensAt = (session: { startsAt: Date }) => new Date(session.startsAt.getTime() - OPENS_BEFORE_MS);
 
 /**
  * The students on a session's sheet: active ones who had enrolled by its end (a late joiner is not on older

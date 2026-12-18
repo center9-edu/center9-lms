@@ -107,7 +107,7 @@ describe('AuthModule wiring (default deny)', () => {
       (
         await fetch(`${baseUrl}${path}`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           body: JSON.stringify(body),
         })
       ).status;
@@ -115,6 +115,20 @@ describe('AuthModule wiring (default deny)', () => {
     expect(await post('/auth/login', {})).toBe(400);
     expect(await post('/auth/login', { username: 'gv.lan', password: '' })).toBe(400);
     expect(await post('/auth/password', { currentPassword: 'TamThoi-8x2k', newPassword: 'short' }, TEACHER_TOKEN)).toBe(400);
+  });
+
+  it('rejects writes without the CSRF header, even to public endpoints', async () => {
+    const res = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'gv.lan', password: 'x' }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('accepts the session from the httpOnly cookie', async () => {
+    const res = await fetch(`${baseUrl}/auth/me`, { headers: { cookie: `other=1; c9_session=${TEACHER_TOKEN}` } });
+    expect(res.status).toBe(200);
   });
 
   it('allows only password-change endpoints while a temporary password is in use', async () => {

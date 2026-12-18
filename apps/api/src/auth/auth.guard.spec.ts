@@ -81,4 +81,23 @@ describe('AuthGuard', () => {
       guardWith(session({ roles: ['TEACHER', 'CENTER_ADMIN'] })).guard.canActivate(contextFor(endpoints.admin, bearer())),
     ).resolves.toBe(true);
   });
+
+  it('reads the session token from the c9_session cookie', async () => {
+    const { guard, findSessionUser } = guardWith(session());
+    const request: AuthenticatedRequest = { headers: { cookie: 'a=1; c9_session=cookie-tok' } };
+    await expect(guard.canActivate(contextFor(endpoints.protected, request))).resolves.toBe(true);
+    expect(findSessionUser).toHaveBeenCalledWith('cookie-tok');
+  });
+
+  it('rejects writes without the CSRF header before looking up the session', async () => {
+    const { guard, findSessionUser } = guardWith(session());
+    for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+      const request: AuthenticatedRequest = { method, headers: { cookie: 'c9_session=tok' } };
+      await expect(guard.canActivate(contextFor(endpoints.protected, request))).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(guard.canActivate(contextFor(endpoints.open, request))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(findSessionUser).not.toHaveBeenCalled();
+    const ok: AuthenticatedRequest = { method: 'POST', headers: { cookie: 'c9_session=tok', 'x-requested-with': 'fetch' } };
+    await expect(guard.canActivate(contextFor(endpoints.protected, ok))).resolves.toBe(true);
+  });
 });

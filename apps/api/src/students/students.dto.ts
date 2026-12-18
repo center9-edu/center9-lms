@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { UserStatus } from '@center9/database';
+import type { ClassStatus, EnrollmentStatus, UserStatus } from '@center9/database';
 import { optionalText } from '../parse-body.js';
 
 const MAX_SCHOOL_NAME_LENGTH = 200;
@@ -27,6 +27,21 @@ export interface StudentSummaryDto {
   /** null until a profile is created. */
   studentCode: string | null;
   schoolName: string | null;
+  /** Every class the student was ever enrolled in, newest enrollment first. */
+  classes: StudentClassDto[];
+}
+
+/** A student's class in the staff list (agreed 2026-12-18): no classmates, no attendance notes. */
+export interface StudentClassDto {
+  code: string;
+  name: string;
+  courseTitle: string;
+  classStatus: ClassStatus;
+  enrollmentStatus: EnrollmentStatus;
+  /** Non-cancelled sessions that have ended (an ended session counts as taught, as the schedule settles it). */
+  sessionsHeld: number;
+  /** Non-cancelled sessions. */
+  sessionsPlanned: number;
 }
 
 export interface StudentProfileDto {

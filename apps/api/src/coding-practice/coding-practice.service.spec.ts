@@ -156,13 +156,14 @@ describe('coding practice', () => {
     ['unknown mode', { code: 'print(1)', mode: 'grade' }],
     ['missing body', undefined],
   ])('returns 400 for %s', (_name, body) => {
-    expect(() => controller.run(PROBLEM.slug, body, undefined, IP)).toThrow(BadRequestException);
+    expect(() => controller.run(PROBLEM.slug, body, IP)).toThrow(BadRequestException);
   });
 
-  it('uses the forwarded IP for rate limiting when apps/web provides it', () => {
+  it('rate-limits by the request IP (Express, behind trust proxy), never a client-set header', () => {
     const run = vi.spyOn(service, 'run').mockResolvedValue({ passedCount: 0, totalCount: 0, tests: [] });
-    void controller.run(PROBLEM.slug, { code: 'print(1)', mode: 'run' }, '198.51.100.7', '127.0.0.1');
-    expect(run).toHaveBeenCalledWith(PROBLEM.slug, 'print(1)', 'run', '198.51.100.7');
+    void controller.run(PROBLEM.slug, { code: 'print(1)', mode: 'run' }, '203.0.113.9');
+    expect(run).toHaveBeenCalledWith(PROBLEM.slug, 'print(1)', 'run', '203.0.113.9');
+    expect(controller.run.length).toBe(3);
   });
 
   it('every problem has at least two sample and two hidden tests, within the batch limit', () => {
